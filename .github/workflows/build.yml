@@ -33,6 +33,11 @@ jobs:
           cp www/logo.png assets/icon-foreground.png
           cp www/logo.png assets/icon-background.png
           npx @capacitor/assets generate --android --iconBackgroundColor '#0b0b0b' --splashBackgroundColor '#0b0b0b'
+
+      - name: Add Background Audio Permissions
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />|' "$MANIFEST"
           npx cap sync android
 
       - name: Build Debug APK
