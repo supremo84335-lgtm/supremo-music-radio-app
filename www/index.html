@@ -23,7 +23,6 @@
       overflow-x: hidden;
     }
 
-    /* Dunga tricolor sus */
     .tricolor-bar {
       width: 100%;
       height: 5px;
@@ -117,7 +116,6 @@
       min-height: 20px;
     }
 
-    /* Egalizator */
     .equalizer {
       display: flex;
       align-items: flex-end;
@@ -146,7 +144,6 @@
       100% { height: 28px; }
     }
 
-    /* Buton Play / Pause */
     .play-btn {
       width: 82px;
       height: 82px;
@@ -173,7 +170,6 @@
       fill: #0b0b0b;
     }
 
-    /* Volum */
     .volume-wrap {
       width: 100%;
       max-width: 280px;
@@ -211,7 +207,6 @@
       box-shadow: 0 0 8px rgba(255, 215, 0, 0.5);
     }
 
-    /* Meniu jos */
     .bottom-nav {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -329,101 +324,10 @@
 
     const STREAM_URL = 'https://a12.asurahosting.com/listen/supremo-music_radio/radio.mp3';
     let isPlaying = false;
+    let controlsInitialized = false;
 
     audio.volume = parseFloat(volumeSlider.value);
 
     function getMusicControls() {
-      return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.MusicControls)
-        ? window.Capacitor.Plugins.MusicControls
-        : null;
-    }
-
-    function updateUI(playing, message) {
-      isPlaying = playing;
-      playIcon.style.display = playing ? 'none' : 'block';
-      pauseIcon.style.display = playing ? 'block' : 'none';
-      equalizer.classList.toggle('playing', playing);
-      if (message) statusText.textContent = message;
-    }
-
-    function startNotification() {
-      const MusicControls = getMusicControls();
-      if (!MusicControls) return;
-
-      MusicControls.create({
-        track: 'Supremo-Music Radio',
-        artist: 'LIVE • ON AIR',
-        album: 'Supremo-Music',
-        cover: 'logo.png',
-        isPlaying: true,
-        dismissable: false,
-        hasPrev: false,
-        hasNext: false,
-        hasClose: true,
-        ticker: 'Redare activă: Supremo-Music Radio'
-      });
-
-      MusicControls.subscribe(function (action) {
-        const message = JSON.parse(action).message;
-        switch (message) {
-          case 'music-controls-pause':
-            pauseRadio();
-            break;
-          case 'music-controls-play':
-            playRadio();
-            break;
-          case 'music-controls-destroy':
-            stopAndDestroy();
-            break;
-        }
-      });
-
-      MusicControls.listen();
-    }
-
-    function updateNotificationPlaying(playing) {
-      const MusicControls = getMusicControls();
-      if (!MusicControls) return;
-      MusicControls.updateIsPlaying({ isPlaying: playing });
-    }
-
-    async function playRadio() {
       try {
-        statusText.textContent = 'Se conectează...';
-        audio.src = STREAM_URL + '?t=' + Date.now();
-        await audio.play();
-        updateUI(true, 'Redare activă • LIVE');
-        startNotification();
-      } catch (err) {
-        updateUI(false, 'Eroare conexiune. Încearcă din nou.');
-      }
-    }
-
-    function pauseRadio() {
-      audio.pause();
-      updateUI(false, 'Oprit • Apasă Play');
-      updateNotificationPlaying(false);
-    }
-
-    function stopAndDestroy() {
-      audio.pause();
-      updateUI(false, 'Oprit • Apasă Play');
-      const MusicControls = getMusicControls();
-      if (MusicControls) {
-        MusicControls.destroy();
-      }
-    }
-
-    playBtn.addEventListener('click', function () {
-      if (isPlaying) {
-        pauseRadio();
-      } else {
-        playRadio();
-      }
-    });
-
-    volumeSlider.addEventListener('input', function () {
-      audio.volume = parseFloat(volumeSlider.value);
-    });
-
-    audio.addEvent
+        return (window.Capacitor && window.Capacitor.Plugins && window.
