@@ -347,6 +347,18 @@
           navigator.mediaSession.playbackState = state;
         }
       } catch (e) {}
+
+      try {
+        if (window.AndroidRadio) {
+          if (state === 'playing') {
+            window.AndroidRadio.showNotification('Supremo-Music Radio', 'LIVE • ON AIR', true);
+          } else if (state === 'paused') {
+            window.AndroidRadio.showNotification('Supremo-Music Radio', 'Oprit • Apasă pentru a reveni', false);
+          } else {
+            window.AndroidRadio.hideNotification();
+          }
+        }
+      } catch (e) {}
     }
 
     try {
