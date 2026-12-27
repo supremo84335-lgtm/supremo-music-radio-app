@@ -311,7 +311,7 @@
     </a>
   </nav>
 
-  <audio id="radioAudio" preload="none" src="https://a12.asurahosting.com/listen/supremo-music_radio/radio.mp3"></audio>
+  <audio id="radioAudio" preload="auto" src="https://a12.asurahosting.com/listen/supremo-music_radio/radio.mp3"></audio>
 
   <script>
     const audio = document.getElementById('radioAudio');
@@ -322,12 +322,51 @@
     const equalizer = document.getElementById('equalizer');
     const volumeSlider = document.getElementById('volumeSlider');
 
-    const STREAM_URL = 'https://a12.asurahosting.com/listen/supremo-music_radio/radio.mp3';
     let isPlaying = false;
-    let controlsInitialized = false;
-
     audio.volume = parseFloat(volumeSlider.value);
 
-    function getMusicControls() {
-      try {
-        return (window.Capacitor && window.Capacitor.Plugins && window.
+    function setPlayingUI(playing, text) {
+      isPlaying = playing;
+      playIcon.style.display = playing ? 'none' : 'block';
+      pauseIcon.style.display = playing ? 'block' : 'none';
+      equalizer.classList.toggle('playing', playing);
+      if (text) statusText.textContent = text;
+    }
+
+    playBtn.addEventListener('click', function () {
+      if (isPlaying) {
+        audio.pause();
+        setPlayingUI(false, 'Oprit • Apasă Play');
+      } else {
+        setPlayingUI(false, 'Se conectează...');
+        const playPromise = audio.play();
+        if (playPromise !== undefined) {
+          playPromise.then(function () {
+            setPlayingUI(true, 'Redare activă • LIVE');
+          }).catch(function () {
+            setPlayingUI(false, 'Eroare conexiune. Încearcă din nou.');
+          });
+        } else {
+          setPlayingUI(true, 'Redare activă • LIVE');
+        }
+      }
+    });
+
+    audio.addEventListener('playing', function () {
+      setPlayingUI(true, 'Redare activă • LIVE');
+    });
+
+    audio.addEventListener('pause', function () {
+      setPlayingUI(false, 'Oprit • Apasă Play');
+    });
+
+    audio.addEventListener('error', function () {
+      setPlayingUI(false, 'Stream indisponibil momentan');
+    });
+
+    volumeSlider.addEventListener('input', function () {
+      audio.volume = parseFloat(volumeSlider.value);
+    });
+  </script>
+</body>
+</html>
