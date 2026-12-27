@@ -1,0 +1,8 @@
+{
+  "appId": "com.supremomusic.radio",
+  "appName": "Supremo-Music Radio",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
