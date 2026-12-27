@@ -40,6 +40,90 @@ jobs:
           sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />|' "$MANIFEST"
           npx cap sync android
 
+      - name: Inject Native Media Notification Bridge
+        run: |
+          APP_JAVA=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
+          PKG=$(grep "^package " "$APP_JAVA" | awk '{print $2}' | tr -d ';')
+          cat <<EOF > "$APP_JAVA"
+          package $PKG;
+
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.webkit.JavascriptInterface;
+          import androidx.core.app.NotificationCompat;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              private static final String CHANNEL_ID = "supremo_radio_channel";
+              private static final int NOTIF_ID = 1001;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  createNotificationChannel();
+                  if (getBridge() != null && getBridge().getWebView() != null) {
+                      getBridge().getWebView().addJavascriptInterface(new RadioBridge(this), "AndroidRadio");
+                  }
+              }
+
+              private void createNotificationChannel() {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      NotificationChannel channel = new NotificationChannel(
+                          CHANNEL_ID,
+                          "Supremo-Music Radio",
+                          NotificationManager.IMPORTANCE_LOW
+                      );
+                      channel.setDescription("Control redare radio in fundal");
+                      NotificationManager nm = getSystemService(NotificationManager.class);
+                      if (nm != null) nm.createNotificationChannel(channel);
+                  }
+              }
+
+              public class RadioBridge {
+                  Context context;
+                  RadioBridge(Context ctx) { this.context = ctx; }
+
+                  @JavascriptInterface
+                  public void showNotification(String title, String subtitle, boolean isPlaying) {
+                      Intent intent = new Intent(context, MainActivity.class);
+                      intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                      PendingIntent pendingIntent = PendingIntent.getActivity(
+                          context, 0, intent,
+                          PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                      );
+
+                      Bitmap icon = BitmapFactory.decodeResource(context.getResources(), context.getApplicationInfo().icon);
+
+                      NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
+                          .setSmallIcon(context.getApplicationInfo().icon)
+                          .setLargeIcon(icon)
+                          .setContentTitle(title)
+                          .setContentText(subtitle)
+                          .setOngoing(isPlaying)
+                          .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                          .setPriority(NotificationCompat.PRIORITY_LOW)
+                          .setContentIntent(pendingIntent);
+
+                      NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                      if (nm != null) nm.notify(NOTIF_ID, builder.build());
+                  }
+
+                  @JavascriptInterface
+                  public void hideNotification() {
+                      NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                      if (nm != null) nm.cancel(NOTIF_ID);
+                  }
+              }
+          }
+          EOF
+
       - name: Build Debug APK
         run: |
           cd android
@@ -51,3 +135,4 @@ jobs:
         with:
           name: Supremo-Music-Radio-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+EOF
