@@ -42,10 +42,13 @@ jobs:
 
       - name: Inject Native Media Notification Bridge
         run: |
-          APP_JAVA=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
-          PKG=$(grep "^package " "$APP_JAVA" | awk '{print $2}' | tr -d ';')
-          cat <<EOF > "$APP_JAVA"
-          package $PKG;
+          python3 -c "
+          import glob, re
+          java_file = glob.glob('android/app/src/main/java/**/MainActivity.java', recursive=True)[0]
+          with open(java_file, 'r') as f:
+              content = f.read()
+          pkg = re.search(r'package\s+([^;]+);', content).group(1)
+          code = '''package ''' + pkg + ''';
 
           import android.app.NotificationChannel;
           import android.app.NotificationManager;
@@ -61,7 +64,7 @@ jobs:
           import com.getcapacitor.BridgeActivity;
 
           public class MainActivity extends BridgeActivity {
-              private static final String CHANNEL_ID = "supremo_radio_channel";
+              private static final String CHANNEL_ID = \"supremo_radio_channel\";
               private static final int NOTIF_ID = 1001;
 
               @Override
@@ -69,7 +72,7 @@ jobs:
                   super.onCreate(savedInstanceState);
                   createNotificationChannel();
                   if (getBridge() != null && getBridge().getWebView() != null) {
-                      getBridge().getWebView().addJavascriptInterface(new RadioBridge(this), "AndroidRadio");
+                      getBridge().getWebView().addJavascriptInterface(new RadioBridge(this), \"AndroidRadio\");
                   }
               }
 
@@ -77,10 +80,10 @@ jobs:
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                       NotificationChannel channel = new NotificationChannel(
                           CHANNEL_ID,
-                          "Supremo-Music Radio",
+                          \"Supremo-Music Radio\",
                           NotificationManager.IMPORTANCE_LOW
                       );
-                      channel.setDescription("Control redare radio in fundal");
+                      channel.setDescription(\"Control redare radio in fundal\");
                       NotificationManager nm = getSystemService(NotificationManager.class);
                       if (nm != null) nm.createNotificationChannel(channel);
                   }
@@ -122,7 +125,10 @@ jobs:
                   }
               }
           }
-          EOF
+          '''
+          with open(java_file, 'w') as f:
+              f.write(code)
+          "
 
       - name: Build Debug APK
         run: |
@@ -135,4 +141,3 @@ jobs:
         with:
           name: Supremo-Music-Radio-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
-EOF
