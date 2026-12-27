@@ -333,35 +333,68 @@
       if (text) statusText.textContent = text;
     }
 
+    function updateMediaSession(state) {
+      try {
+        if ('mediaSession' in navigator) {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: 'Supremo-Music Radio',
+            artist: 'LIVE • ON AIR',
+            album: 'Supremo-Music',
+            artwork: [
+              { src: 'logo.png', sizes: '512x512', type: 'image/png' }
+            ]
+          });
+          navigator.mediaSession.playbackState = state;
+        }
+      } catch (e) {}
+    }
+
+    try {
+      if ('mediaSession' in navigator) {
+        navigator.mediaSession.setActionHandler('play', function () {
+          audio.play().catch(function () {});
+        });
+        navigator.mediaSession.setActionHandler('pause', function () {
+          audio.pause();
+        });
+      }
+    } catch (e) {}
+
     playBtn.addEventListener('click', function () {
       if (isPlaying) {
         audio.pause();
         setPlayingUI(false, 'Oprit • Apasă Play');
+        updateMediaSession('paused');
       } else {
         setPlayingUI(false, 'Se conectează...');
         const playPromise = audio.play();
         if (playPromise !== undefined) {
           playPromise.then(function () {
             setPlayingUI(true, 'Redare activă • LIVE');
+            updateMediaSession('playing');
           }).catch(function () {
             setPlayingUI(false, 'Eroare conexiune. Încearcă din nou.');
           });
         } else {
           setPlayingUI(true, 'Redare activă • LIVE');
+          updateMediaSession('playing');
         }
       }
     });
 
     audio.addEventListener('playing', function () {
       setPlayingUI(true, 'Redare activă • LIVE');
+      updateMediaSession('playing');
     });
 
     audio.addEventListener('pause', function () {
       setPlayingUI(false, 'Oprit • Apasă Play');
+      updateMediaSession('paused');
     });
 
     audio.addEventListener('error', function () {
       setPlayingUI(false, 'Stream indisponibil momentan');
+      updateMediaSession('none');
     });
 
     volumeSlider.addEventListener('input', function () {
