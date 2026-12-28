@@ -353,10 +353,20 @@
     </a>
   </nav>
 
-  <audio id="radioAudio" preload="auto" src="https://a12.asurahosting.com/listen/supremo-music_radio/radio.mp3"></audio>
+  <audio id="radioAudio" preload="none" src="https://a12.asurahosting.com/listen/supremo-music_radio/radio.mp3"></audio>
 
   <script>
-    const audio = document.getElementById('radioAudio');
+    const on = {};
+    const audio = !window.AndroidRadio ? document.getElementById('radioAudio') : {
+      play() { setPlayingUI(true, 'Se conectează...'); AndroidRadio.play(); return new Promise(function () {}); },
+      pause() { AndroidRadio.pause(); },
+      set volume(v) { AndroidRadio.setVolume(v); },
+      addEventListener(name, fn) { on[name] = fn; }
+    };
+    window.onNativeState = function (s) {
+      if (s === 'buffering') setPlayingUI(true, 'Se conectează...');
+      else if (on[s === 'playing' ? 'playing' : 'pause']) on[s === 'playing' ? 'playing' : 'pause']();
+    };
     const playBtn = document.getElementById('playBtn');
     const playIcon = document.getElementById('playIcon');
     const pauseIcon = document.getElementById('pauseIcon');
@@ -398,11 +408,7 @@
       try {
         if (window.AndroidRadio) {
           if (state === 'playing') {
-            window.AndroidRadio.showNotification(currentSongTitle, currentSongArtist, true);
-          } else if (state === 'paused') {
-            window.AndroidRadio.showNotification(currentSongTitle, 'Oprit • Apasă Play pentru reluare', false);
-          } else {
-            window.AndroidRadio.hideNotification();
+            window.AndroidRadio.setMeta(currentSongTitle, currentSongArtist);
           }
         }
       } catch (e) {}
@@ -497,6 +503,7 @@
           sleepTimerId = null;
         }
         const mins = parseInt(btn.getAttribute('data-min'), 10);
+        if (window.AndroidRadio) AndroidRadio.sleep(mins);
         if (mins > 0) {
           sleepTimerId = setTimeout(function () {
             if (isPlaying) {
@@ -513,6 +520,7 @@
 
     fetchNowPlaying();
     setInterval(fetchNowPlaying, 10000);
+    if (window.AndroidRadio) AndroidRadio.ready();
   </script>
 </body>
 </html>
