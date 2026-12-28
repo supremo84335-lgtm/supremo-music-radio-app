@@ -353,20 +353,13 @@
     </a>
   </nav>
 
-  <audio id="radioAudio" preload="none" src="https://a12.asurahosting.com/listen/supremo-music_radio/radio.mp3"></audio>
+  <audio id="radioAudio" preload="none"></audio>
 
   <script>
-    const on = {};
-    const audio = !window.AndroidRadio ? document.getElementById('radioAudio') : {
-      play() { setPlayingUI(true, 'Se conectează...'); AndroidRadio.play(); return new Promise(function () {}); },
-      pause() { AndroidRadio.pause(); },
-      set volume(v) { AndroidRadio.setVolume(v); },
-      addEventListener(name, fn) { on[name] = fn; }
-    };
-    window.onNativeState = function (s) {
-      if (s === 'buffering') setPlayingUI(true, 'Se conectează...');
-      else if (on[s === 'playing' ? 'playing' : 'pause']) on[s === 'playing' ? 'playing' : 'pause']();
-    };
+    const STREAM_URL = 'https://a12.asurahosting.com/listen/supremo-music_radio/radio.mp3';
+    const NOW_PLAYING_API = 'https://a12.asurahosting.com/api/nowplaying/supremo-music_radio';
+
+    const audio = document.getElementById('radioAudio');
     const playBtn = document.getElementById('playBtn');
     const playIcon = document.getElementById('playIcon');
     const pauseIcon = document.getElementById('pauseIcon');
@@ -376,12 +369,23 @@
     const volumeSlider = document.getElementById('volumeSlider');
     const sleepButtons = document.querySelectorAll('.sleep-btn');
 
-    const NOW_PLAYING_API = 'https://a12.asurahosting.com/api/nowplaying/supremo-music_radio';
     let isPlaying = false;
     let currentSongTitle = 'Supremo-Music Radio';
     let currentSongArtist = 'LIVE • ON AIR';
     let sleepTimerId = null;
+    let nowPlayingRequestActive = false;
 
+    function hasNativeRadio() {
+      return !!window.AndroidRadio && typeof window.AndroidRadio.play === 'function';
+    }
+
+    audio.preload = 'none';
+    if (hasNativeRadio() && typeof AndroidRadio.getVolume === 'function') {
+      try {
+        const savedVolume = Number(AndroidRadio.getVolume());
+        if (Number.isFinite(savedVolume)) volumeSlider.value = String(Math.max(0, Math.min(1, savedVolume)));
+      } catch (e) {}
+    }
     audio.volume = parseFloat(volumeSlider.value);
 
     function setPlayingUI(playing, text) {
@@ -393,8 +397,15 @@
     }
 
     function syncNotification(state) {
+      if (hasNativeRadio()) {
+        if (isPlaying && typeof AndroidRadio.updateMetadata === 'function') {
+          try { AndroidRadio.updateMetadata(currentSongTitle, currentSongArtist); } catch (e) {}
+        }
+        return;
+      }
+
       try {
-        if ('mediaSession' in navigator) {
+        if ('mediaSession' in navigator && typeof MediaMetadata !== 'undefined') {
           navigator.mediaSession.metadata = new MediaMetadata({
             title: currentSongTitle,
             artist: currentSongArtist,
@@ -404,21 +415,22 @@
           navigator.mediaSession.playbackState = state;
         }
       } catch (e) {}
-
-      try {
-        if (window.AndroidRadio) {
-          if (state === 'playing') {
-            window.AndroidRadio.setMeta(currentSongTitle, currentSongArtist);
-          }
-        }
-      } catch (e) {}
     }
 
     async function fetchNowPlaying() {
+      if (nowPlayingRequestActive) return;
+      nowPlayingRequestActive = true;
+      const controller = new AbortController();
+      const timeoutId = setTimeout(function () { controller.abort(); }, 7000);
+
       try {
-        const res = await fetch(NOW_PLAYING_API, { cache: 'no-store' });
+        const res = await fetch(NOW_PLAYING_API, {
+          cache: 'no-store',
+          signal: controller.signal
+        });
         if (!res.ok) return;
         const data = await res.json();
+
         if (data && data.now_playing && data.now_playing.song) {
           const song = data.now_playing.song;
           currentSongTitle = song.title || 'Supremo-Music Radio';
@@ -429,82 +441,125 @@
             syncNotification('playing');
           }
         }
-      } catch (e) {}
+      } catch (e) {
+        // Metadata is optional; a slow API must never interrupt the audio stream.
+      } finally {
+        clearTimeout(timeoutId);
+        nowPlayingRequestActive = false;
+      }
     }
 
     function togglePlay() {
+      if (hasNativeRadio()) {
+        if (isPlaying) {
+          try { AndroidRadio.pause(); } catch (e) {}
+          setPlayingUI(false, 'Oprit • Apasă Play');
+        } else {
+          setPlayingUI(true, 'Se conectează la Supremo-Music Radio...');
+          try {
+            AndroidRadio.play(STREAM_URL);
+          } catch (e) {
+            setPlayingUI(false, 'Nu s-a putut porni playerul Android.');
+          }
+        }
+        return;
+      }
+
       if (isPlaying) {
         audio.pause();
         setPlayingUI(false, 'Oprit • Apasă Play');
         syncNotification('paused');
-      } else {
-        setPlayingUI(false, 'Se conectează...');
-        const playPromise = audio.play();
-        if (playPromise !== undefined) {
-          playPromise.then(function () {
-            setPlayingUI(true, currentSongArtist);
-            syncNotification('playing');
-            fetchNowPlaying();
-          }).catch(function () {
-            setPlayingUI(false, 'Eroare conexiune. Încearcă din nou.');
-          });
-        } else {
+        return;
+      }
+
+      setPlayingUI(false, 'Se conectează...');
+      if (!audio.getAttribute('src')) audio.setAttribute('src', STREAM_URL);
+      const playPromise = audio.play();
+      if (playPromise !== undefined) {
+        playPromise.then(function () {
           setPlayingUI(true, currentSongArtist);
           syncNotification('playing');
           fetchNowPlaying();
-        }
+        }).catch(function () {
+          setPlayingUI(false, 'Eroare conexiune. Încearcă din nou.');
+        });
       }
     }
 
-    // Conectat la butonul Play/Pause din notificarea nativa Android
-    window.toggleRadioFromNative = function () {
-      togglePlay();
+    // Called by the Android foreground playback service.
+    window.onNativeRadioState = function (state, message) {
+      if (state === 'playing') {
+        setPlayingUI(true, currentSongArtist);
+        syncNotification('playing');
+      } else if (state === 'connecting' || state === 'buffering') {
+        // Keep Pause available while the service is connecting or retrying.
+        setPlayingUI(true, message || 'Se conectează...');
+      } else if (state === 'paused' || state === 'stopped' || state === 'idle') {
+        setPlayingUI(false, message || 'Oprit • Apasă Play');
+        sleepButtons.forEach(function (b) { b.classList.remove('active'); });
+        sleepButtons[0].classList.add('active');
+        syncNotification('paused');
+      } else if (state === 'error') {
+        setPlayingUI(true, message || 'Se încearcă reconectarea...');
+      }
     };
 
-    try {
-      if ('mediaSession' in navigator) {
-        navigator.mediaSession.setActionHandler('play', function () {
-          if (!isPlaying) togglePlay();
-        });
-        navigator.mediaSession.setActionHandler('pause', function () {
-          if (isPlaying) togglePlay();
-        });
-      }
-    } catch (e) {}
+    if (!hasNativeRadio()) {
+      try {
+        if ('mediaSession' in navigator) {
+          navigator.mediaSession.setActionHandler('play', function () {
+            if (!isPlaying) togglePlay();
+          });
+          navigator.mediaSession.setActionHandler('pause', function () {
+            if (isPlaying) togglePlay();
+          });
+        }
+      } catch (e) {}
+    }
 
     playBtn.addEventListener('click', togglePlay);
 
     audio.addEventListener('playing', function () {
+      if (hasNativeRadio()) return;
       setPlayingUI(true, currentSongArtist);
       syncNotification('playing');
     });
 
     audio.addEventListener('pause', function () {
+      if (hasNativeRadio()) return;
       setPlayingUI(false, 'Oprit • Apasă Play');
       syncNotification('paused');
     });
 
     audio.addEventListener('error', function () {
+      if (hasNativeRadio()) return;
       setPlayingUI(false, 'Stream indisponibil momentan');
       syncNotification('none');
     });
 
     volumeSlider.addEventListener('input', function () {
-      audio.volume = parseFloat(volumeSlider.value);
+      const volume = parseFloat(volumeSlider.value);
+      audio.volume = volume;
+      if (hasNativeRadio() && typeof AndroidRadio.setVolume === 'function') {
+        try { AndroidRadio.setVolume(volume); } catch (e) {}
+      }
     });
 
-    // Sleep Timer
+    // Sleep Timer: Android uses a native timer so it still works with the screen locked.
     sleepButtons.forEach(function (btn) {
       btn.addEventListener('click', function () {
         sleepButtons.forEach(function (b) { b.classList.remove('active'); });
         btn.classList.add('active');
+
         if (sleepTimerId) {
           clearTimeout(sleepTimerId);
           sleepTimerId = null;
         }
+
         const mins = parseInt(btn.getAttribute('data-min'), 10);
-        if (window.AndroidRadio) AndroidRadio.sleep(mins);
-        if (mins > 0) {
+        if (hasNativeRadio() && typeof AndroidRadio.setSleepTimer === 'function') {
+          try { AndroidRadio.setSleepTimer(mins); } catch (e) {}
+        } else if (mins > 0) {
           sleepTimerId = setTimeout(function () {
             if (isPlaying) {
               audio.pause();
@@ -519,8 +574,14 @@
     });
 
     fetchNowPlaying();
-    setInterval(fetchNowPlaying, 10000);
-    if (window.AndroidRadio) AndroidRadio.ready();
+    // Restore the UI state if audio is still playing in the native service after reopening the app.
+    if (hasNativeRadio() && typeof AndroidRadio.queryState === 'function') {
+      setTimeout(function () {
+        try { AndroidRadio.queryState(); } catch (e) {}
+      }, 700);
+    }
+    // Metadata polling is deliberately lightweight and isolated from audio playback.
+    setInterval(fetchNowPlaying, 30000);
   </script>
 </body>
 </html>

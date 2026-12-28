@@ -1,78 +1,145 @@
-package com.supremomusic.radio;
+package __PACKAGE__;
 
-import android.content.ComponentName;
+import android.Manifest;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
-import androidx.media3.common.Player;
-import androidx.media3.session.MediaController;
-import androidx.media3.session.SessionCommand;
-import androidx.media3.session.SessionToken;
+
+import androidx.core.content.ContextCompat;
+
 import com.getcapacitor.BridgeActivity;
-import com.google.common.util.concurrent.ListenableFuture;
+
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
-    private ListenableFuture<MediaController> future;
-    private MediaController radio;
+    private static final int NOTIFICATION_PERMISSION_REQUEST = 7001;
+    private BroadcastReceiver playbackReceiver;
 
-    @Override protected void onCreate(Bundle state) {
-        super.onCreate(state);
-        getBridge().getWebView().addJavascriptInterface(new Bridge(), "AndroidRadio");
-        if (Build.VERSION.SDK_INT >= 33)
-            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
-        future = new MediaController.Builder(this,
-            new SessionToken(this, new ComponentName(this, RadioService.class))).buildAsync();
-        future.addListener(() -> {
-            try { radio = future.get(); } catch (Exception e) { return; }
-            radio.addListener(new Player.Listener() {
-                @Override public void onEvents(Player p, Player.Events e) { report(); }
-            });
-            report();
-        }, getMainExecutor2());
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().addJavascriptInterface(new RadioBridge(this), "AndroidRadio");
+        }
+
+        playbackReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (!RadioPlaybackService.ACTION_STATE.equals(intent.getAction())) return;
+                String state = intent.getStringExtra(RadioPlaybackService.EXTRA_STATE);
+                String message = intent.getStringExtra(RadioPlaybackService.EXTRA_MESSAGE);
+                if (getBridge() == null || getBridge().getWebView() == null) return;
+                String js = "window.onNativeRadioState && window.onNativeRadioState(" +
+                        JSONObject.quote(state == null ? "idle" : state) + "," +
+                        JSONObject.quote(message == null ? "" : message) + ");";
+                runOnUiThread(() -> {
+                    if (getBridge() != null && getBridge().getWebView() != null) {
+                        getBridge().getWebView().evaluateJavascript(js, null);
+                    }
+                });
+            }
+        };
+
+        IntentFilter filter = new IntentFilter(RadioPlaybackService.ACTION_STATE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(playbackReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(playbackReceiver, filter);
+        }
     }
 
-    private java.util.concurrent.Executor getMainExecutor2() {
-        return androidx.core.content.ContextCompat.getMainExecutor(this);
-    }
-
-    private void report() {
-        if (radio == null) return;
-        String s = !radio.getPlayWhenReady() ? "paused"
-            : radio.getPlaybackState() == Player.STATE_READY ? "playing" : "buffering";
-        getBridge().getWebView().evaluateJavascript("window.onNativeState && window.onNativeState('" + s + "')", null);
-    }
-
-    @Override public void onDestroy() {
-        MediaController.releaseFuture(future);
+    @Override
+    protected void onDestroy() {
+        if (playbackReceiver != null) {
+            try {
+                unregisterReceiver(playbackReceiver);
+            } catch (IllegalArgumentException ignored) {
+            }
+            playbackReceiver = null;
+        }
         super.onDestroy();
     }
 
-    private void run(Runnable r) {
-        runOnUiThread(() -> { if (radio != null) r.run(); });
+    private void askNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION_REQUEST);
+        }
     }
 
-    public class Bridge {
-        @JavascriptInterface public void play() {
-            run(() -> {
-                radio.setMediaItem(RadioService.item("Supremo-Music Radio", "LIVE"));
-                radio.prepare();
-                radio.play();
-            });
+    public class RadioBridge {
+        private final Context context;
+
+        RadioBridge(Context context) {
+            this.context = context.getApplicationContext();
         }
-        @JavascriptInterface public void pause() { run(() -> radio.pause()); }
-        @JavascriptInterface public void ready() { run(() -> report()); }
-        @JavascriptInterface public void setVolume(float v) { run(() -> radio.setVolume(v)); }
-        @JavascriptInterface public void setMeta(String title, String artist) {
-            run(() -> {
-                if (radio.getMediaItemCount() > 0) radio.replaceMediaItem(0, RadioService.item(title, artist));
-            });
+
+        @JavascriptInterface
+        public void play(String url) {
+            runOnUiThread(() -> askNotificationPermissionIfNeeded());
+            Intent intent = new Intent(context, RadioPlaybackService.class)
+                    .setAction(RadioPlaybackService.ACTION_PLAY)
+                    .putExtra(RadioPlaybackService.EXTRA_URL, url);
+            ContextCompat.startForegroundService(context, intent);
         }
-        @JavascriptInterface public void sleep(int min) {
-            run(() -> {
-                Bundle b = new Bundle();
-                b.putInt("min", min);
-                radio.sendCustomCommand(new SessionCommand("sleep", Bundle.EMPTY), b);
-            });
+
+        @JavascriptInterface
+        public void pause() {
+            Intent intent = new Intent(context, RadioPlaybackService.class)
+                    .setAction(RadioPlaybackService.ACTION_PAUSE);
+            context.startService(intent);
+        }
+
+        @JavascriptInterface
+        public void stop() {
+            Intent intent = new Intent(context, RadioPlaybackService.class)
+                    .setAction(RadioPlaybackService.ACTION_STOP);
+            context.startService(intent);
+        }
+
+        @JavascriptInterface
+        public float getVolume() {
+            return context.getSharedPreferences("radio_settings", Context.MODE_PRIVATE)
+                    .getFloat("volume", 0.9f);
+        }
+
+        @JavascriptInterface
+        public void queryState() {
+            Intent intent = new Intent(context, RadioPlaybackService.class)
+                    .setAction(RadioPlaybackService.ACTION_QUERY_STATE);
+            context.startService(intent);
+        }
+
+        @JavascriptInterface
+        public void setVolume(float volume) {
+            Intent intent = new Intent(context, RadioPlaybackService.class)
+                    .setAction(RadioPlaybackService.ACTION_VOLUME)
+                    .putExtra(RadioPlaybackService.EXTRA_VOLUME, volume);
+            context.startService(intent);
+        }
+
+        @JavascriptInterface
+        public void setSleepTimer(int minutes) {
+            Intent intent = new Intent(context, RadioPlaybackService.class)
+                    .setAction(RadioPlaybackService.ACTION_SLEEP)
+                    .putExtra(RadioPlaybackService.EXTRA_SLEEP_MINUTES, Math.max(0, minutes));
+            context.startService(intent);
+        }
+
+        @JavascriptInterface
+        public void updateMetadata(String title, String artist) {
+            Intent intent = new Intent(context, RadioPlaybackService.class)
+                    .setAction(RadioPlaybackService.ACTION_METADATA)
+                    .putExtra(RadioPlaybackService.EXTRA_TITLE, title)
+                    .putExtra(RadioPlaybackService.EXTRA_ARTIST, artist);
+            context.startService(intent);
         }
     }
 }
