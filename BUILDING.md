@@ -9,6 +9,8 @@ The Android project is generated in GitHub Actions, as it was in the original v1
 
 The workflow creates the Capacitor Android project, inserts the native foreground playback service and Media3 dependency, then builds the APK. The `android/` directory is generated during the build and is intentionally not committed.
 
+The Android SDK setup uses `android-actions/setup-android@v4` and installs `platform-tools`; it does not request the retired SDK `tools` package.
+
 Minimum supported Android version: **Android 6.0 (API 23)**, required by the Media3 version used in this build. The original Capacitor 6 default (API 22) is raised automatically by the workflow.
 
 ## Playback changes
